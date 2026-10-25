@@ -163,6 +163,12 @@ local function definition_at(workspace: Workspace, doc: Document, tr: TypeReport
    local member = lookup.is_member_op(tokens, i - 1)
    local parent = member and tokens[i - 2] and tokens[i - 2].kind == "identifier" and i - 2
 
+   -- A field declaration's name (`x: T` in a record body) is its own
+   -- definition, so Cmd+click on it shows its usages.
+   if not member and lookup.field_declaration_owner(tokens, i) then
+      return workspace:location(doc.path, tk.y, tk.x, doc)
+   end
+
    if not member then
       local dy, dx = lookup.declaration(tr, doc.path, tk.tk, tk.y, tk.x)
       if dy then
@@ -182,7 +188,14 @@ local function definition_at(workspace: Workspace, doc: Document, tr: TypeReport
       local parent_id = lookup.type_at_token(tr, doc.path, tokens, parent)
       local fields = lookup.fields_of(tr, parent_id)
       local field = fields and tr.types[fields[tk.tk] or -1]
-      local loc = field and workspace:location(field.file, field.y, field.x, doc)
+      local record = lookup.resolve(tr, parent_id)
+      -- The field's name in the record body, when the record declares it
+      -- there (not `function M.f()` adding to `local M = {}`).
+      local rtokens = field and record and record.file and workspace:tokens_of(record.file, doc)
+      local j = rtokens and lookup.field_declaration(rtokens, record.y, record.x, tk.tk)
+      local loc = j and workspace:location(record.file, rtokens[j].y, rtokens[j].x, doc)
+      if loc then return loc end
+      loc = field and workspace:location(field.file, field.y, field.x, doc)
       if loc then return loc end
       -- Not a known field yet (`function M.f()` adding to `local M = {}`):
       -- tl's type at the `.` is then the value being declared.
@@ -193,7 +206,6 @@ local function definition_at(workspace: Workspace, doc: Document, tr: TypeReport
       end
       -- A field of a type with no position of its own (`x: number`): go to
       -- the record it belongs to.
-      local record = lookup.resolve(tr, parent_id)
       return record and workspace:location(record.file, record.y, record.x, doc)
    end
 

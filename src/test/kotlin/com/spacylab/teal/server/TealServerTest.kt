@@ -434,6 +434,62 @@ class TealServerTest {
         assertEquals(listOf(8 to 8, 8 to 18), references(uri, line = 8, character = 8, includeDeclaration = false))
     }
 
+    // --- field declarations and method bodies (.scratch/navigation, ticket 01) --------
+
+    private fun startWithFields(): String {
+        start()
+        val uri = open("fields.tl", FIELDS)
+        diagnosticsFor(uri)
+        return uri
+    }
+
+    @Test
+    fun `definition on a method body's name lands on the field declaration's name`() {
+        val uri = startWithFields()
+        // "function Session:draw" -> draw at 7:17, declared as "draw: function(...)" at 5:3
+        assertLocation(at("textDocument/definition", uri, line = 7, character = 17), uri, line = 5, character = 3)
+    }
+
+    @Test
+    fun `definition on a non-function field's use lands on its name, not the record or a nested record's field`() {
+        val uri = startWithFields()
+        // "self.w" -> w at 8:14, declared at 4:3 (Options also has a w, at 2:6)
+        assertLocation(at("textDocument/definition", uri, line = 8, character = 14), uri, line = 4, character = 3)
+    }
+
+    @Test
+    fun `definition on a field declaration's name is the declaration itself`() {
+        val uri = startWithFields()
+        assertLocation(at("textDocument/definition", uri, line = 5, character = 3), uri, line = 5, character = 3)
+        assertLocation(at("textDocument/definition", uri, line = 4, character = 3), uri, line = 4, character = 3)
+        assertLocation(at("textDocument/definition", uri, line = 2, character = 6), uri, line = 2, character = 6)
+    }
+
+    @Test
+    fun `a parameter of a function-typed field is not a field declaration`() {
+        val uri = startWithFields()
+        // "draw: function(self, x: number)" -> x at 5:24
+        val location = at("textDocument/definition", uri, line = 5, character = 24)
+        assertTrue(location.isJsonNull || location.asJsonObject.getAsJsonObject("range")
+            .getAsJsonObject("start").get("line").asInt != 5, "got $location")
+    }
+
+    @Test
+    fun `references of a function-typed field are the same from its declaration, its method body and a call`() {
+        val uri = startWithFields()
+        val expected = listOf(5 to 3, 7 to 17, 11 to 2)
+        assertEquals(expected, references(uri, line = 5, character = 3, includeDeclaration = true))
+        assertEquals(expected, references(uri, line = 7, character = 17, includeDeclaration = true))
+        assertEquals(expected, references(uri, line = 11, character = 2, includeDeclaration = true))
+        assertEquals(listOf(7 to 17, 11 to 2), references(uri, line = 5, character = 3, includeDeclaration = false))
+    }
+
+    @Test
+    fun `references of a non-function field skip a nested record's field of the same name`() {
+        val uri = startWithFields()
+        assertEquals(listOf(4 to 3, 8 to 14, 11 to 9), references(uri, line = 4, character = 3, includeDeclaration = true))
+    }
+
     // --- missing-require quick fix ---------------------------------------------------
 
     @Test
@@ -678,6 +734,21 @@ class TealServerTest {
                return { x = x, y = y }
             end
             return M
+        """.trimIndent() + "\n"
+
+        val FIELDS = """
+            local record Session
+               record Options
+                  w: number
+               end
+               w: number
+               draw: function(self, x: number)
+            end
+            function Session:draw(x: number)
+               print(self.w, x)
+            end
+            local s: Session = { w = 1 }
+            s:draw(s.w)
         """.trimIndent() + "\n"
 
         val GEOMETRY_MAIN = """

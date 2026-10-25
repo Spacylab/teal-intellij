@@ -21,6 +21,10 @@ _Avoid_: "the server" (now means the [Teal server](#teal-server)).
 This project's own LSP server, written in Teal on top of the `tl` library, with no other dependency. It ships inside the companion plugin as Lua compiled from that Teal source, and runs with the user's `lua` interpreter. It provides all of the plugin's language intelligence: diagnostics, hover, go-to-definition (including [require targets](#require-target)), type definition, completion, signature help, Find Usages, the [missing-require quick fix](#missing-require-quick-fix) and [semantic highlighting](#semantic-highlighting).
 _Avoid_: "teal-language-server" (the third-party server it replaced), "the LSP" (a protocol, not a program).
 
+**workspace**
+Every `.tl` file (`.d.tl` included) under the project root, minus the `build_dir` from `tlconfig.lua` and hidden folders. Find Usages and Go to Implementation search all of it; open files count with their editor text, the rest as they are on disk.
+_Avoid_: "project" (the IDE's notion, which can hold several roots), "source dir" (`source_dir` is narrower).
+
 **`tl` env**
 The Teal server's single `tl` environment, which every open document is checked against. It holds the project's predefined globals and caches every required module as it was on disk. It is rebuilt when any `.tl` file is saved, or after a fixed number of edits.
 
@@ -66,3 +70,11 @@ _Avoid_: "import target," "module file" (ambiguous with any `.tl` file).
 **missing-require quick fix**
 The Alt+Enter fix offered on an `unknown type X` diagnostic: it adds a bare require of each module that declares a global `X`. It does not handle local, module-returned types; bringing those into scope would mean rewriting the usage, not just adding a require.
 _Avoid_: "auto-import" (suggests IDE-wide import management that doesn't exist here).
+
+**field declaration**
+A record's typed entry, written inside the record body: `replyStrokes: function(self, text: string): integer`. For a function-typed field it declares the signature only; Go to Definition on any use of the field lands on its name here.
+_Avoid_: "implementation" (that's the method body), "prototype".
+
+**method body**
+The code that gives a function-typed field its behavior, written outside the record: `function Session:replyStrokes(...)`, `function Session.new(...)`, or an assignment like `love.mousepressed = function(...) end`. Usually one per field, though a field can be given several (`love.mousepressed = function` assigned in two places); Go to Implementation leads to them, and Find Usages lists them alongside the calls.
+_Avoid_: "implementation" alone (clashes with IntelliJ's Go to Implementation and Gradle's `implementation`), "definition" (that's the field declaration).
