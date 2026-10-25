@@ -1,6 +1,6 @@
 # Teal for IntelliJ
 
-A companion IntelliJ plugin bringing Teal (`.tl`) support to IntelliJ IDEA: syntax and semantic highlighting, inline diagnostics, hover, go-to-definition, completion, signature help, Find Usages and a missing-require quick fix. Architecture and rationale: [ADR 0001](docs/adr/0001-lsp-client-architecture-for-teal-plugin.md).
+A companion IntelliJ plugin bringing Teal (`.tl`) support to IntelliJ IDEA: syntax and semantic highlighting, inline diagnostics, hover, go-to-definition, completion, signature help, Find Usages, Go to Implementation and a missing-require quick fix. Architecture and rationale: [ADR 0001](docs/adr/0001-lsp-client-architecture-for-teal-plugin.md).
 
 Language intelligence comes from the Teal server, a small LSP server written in Teal ([src/main/teal/](src/main/teal/)) on top of the `tl` compiler as a library, and shipped compiled to Lua. The plugin bundles it and runs it through [LSP4IJ](https://github.com/redhat-developer/lsp4ij). Highlighting has two layers: [vscode-teal](https://github.com/teal-language/vscode-teal)'s MIT-licensed TextMate grammar colors keywords, literals, function names and types as you type, and the Teal server's semantic highlighting then tells locals, parameters, globals, the standard library and fields apart. Both use the IDE's standard Language Defaults colors, so `.tl` files follow your color scheme the way Lua files do.
 

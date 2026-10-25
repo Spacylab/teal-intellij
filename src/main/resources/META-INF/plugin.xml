@@ -7,7 +7,7 @@
     <p>Teal (.tl) support for IntelliJ IDEA: syntax and semantic highlighting (locals, parameters, globals,
     fields, functions and types, in your color scheme's standard colors), inline diagnostics, hover, go-to-definition
     (including from a <code>require</code> string to the module's file), type definition, completion, signature help,
-    Find Usages (same-document), and a quick fix that adds the missing <code>require</code> for an unknown global
+    Find Usages across the project, Go to Implementation from a record field to its method bodies, and a quick fix that adds the missing <code>require</code> for an unknown global
     type.</p>
     <p>Language intelligence comes from a small language server bundled with the plugin and built on the
     <a href="https://github.com/teal-language/tl">tl</a> compiler, run through
