@@ -6,6 +6,7 @@
 local tl = require("tl")
 
 local record requires
+   tl_files: function(root: string): {string}
 end
 
 local SEP = package.config:sub(1, 1)
@@ -64,8 +65,8 @@ local function shell_quote(s: string): string
    return "'" .. s:gsub("'", "'\\''") .. "'"
 end
 
--- Every .tl file under root, skipping hidden directories. Plain Lua can't
--- list directories, so this asks the OS.
+-- Every .tl file under root, sorted, skipping hidden directories. Plain Lua
+-- can't list directories, so this asks the OS.
 local function tl_files(root: string): {string}
    local cmd: string
    if WINDOWS then
@@ -84,6 +85,7 @@ local function tl_files(root: string): {string}
    table.sort(files)
    return files
 end
+requires.tl_files = tl_files
 
 local function declares_global(path: string, name: string): boolean
    local f = io.open(path, "r")

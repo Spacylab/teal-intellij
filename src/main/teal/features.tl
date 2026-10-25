@@ -236,27 +236,38 @@ function features.definition(workspace: Workspace, doc: Document, position: lsp.
    return definition_at(workspace, doc, workspace:type_report(), tokens, i)
 end
 
--- Find Usages, within the current document: every same-named identifier that
+-- Find Usages, across the workspace scan: every same-named identifier that
 -- resolves to the same place as the one at the cursor. The declaration site
 -- is the occurrence its own definition points at.
 function features.references(workspace: Workspace, doc: Document, position: lsp.Position, include_declaration: boolean): {lsp.Location}
-   local tokens, i = identifier_at(doc, position)
+   if not identifier_at(doc, position) then return nil end
+   local scan = workspace:scan()
+   local tr = scan.env.reporter:get_report()
+   local here: Document
+   for _, d in ipairs(scan.documents) do
+      if d.uri == doc.uri then here = d end
+   end
+   -- The scan checked this document's current text, so its tokens are the same.
+   if not here then return nil end
+   local tokens, i = identifier_at(here, position)
    if not tokens then return nil end
-   local tr = workspace:type_report()
-   local target = definition_at(workspace, doc, tr, tokens, i)
+   local name = tokens[i].tk
+   local target = definition_at(workspace, here, tr, tokens, i)
    if not target then return nil end
 
    local out: {lsp.Location} = json.array()
-   for k, tk in ipairs(tokens) do
-      if tk.kind == "identifier" and tk.tk == tokens[i].tk then
-         local loc = definition_at(workspace, doc, tr, tokens, k)
-         if loc and loc.uri == target.uri
-            and loc.range.start.line == target.range.start.line
-            and loc.range.start.character == target.range.start.character then
-            local is_declaration = loc.uri == doc.uri
-               and loc.range.start.line == tk.y - 1 and loc.range.start.character == tk.x - 1
-            if include_declaration or not is_declaration then
-               out[#out + 1] = { uri = doc.uri, range = token_range(tk) }
+   for _, d in ipairs(scan.documents) do
+      for k, tk in ipairs(d.check and d.check.tokens or {}) do
+         if tk.kind == "identifier" and tk.tk == name then
+            local loc = definition_at(workspace, d, tr, d.check.tokens, k)
+            if loc and loc.uri == target.uri
+               and loc.range.start.line == target.range.start.line
+               and loc.range.start.character == target.range.start.character then
+               local is_declaration = loc.uri == d.uri
+                  and loc.range.start.line == tk.y - 1 and loc.range.start.character == tk.x - 1
+               if include_declaration or not is_declaration then
+                  out[#out + 1] = { uri = d.uri, range = token_range(tk) }
+               end
             end
          end
       end

@@ -1,5 +1,5 @@
 Type: task
-Status: ready-for-agent
+Status: resolved
 Blocked by: 01
 
 ## What
@@ -28,3 +28,11 @@ Repro: `picolo-rpg/src/engine/levitation.tl`, Find Usages on `LevPose` (line 20)
 - Existing `TealServerTest` cases are unchanged, or any change is justified in Comments.
 
 ## Comments
+
+**2026-10-25: implemented, with two deviations from the timing decision (both stricter).**
+- **A second env, not the shared one.** Checking every workspace file into the env the open documents are checked against would declare every file's globals there, hiding `unknown type X` diagnostics (and with them the missing-require quick fix) for files that forgot a require. `Workspace:scan()` checks the workspace in an env of its own: the open documents with their editor text, other files from disk, sorted by path.
+- **Dropped on any text change, not only on rebuild.** The scan is discarded on an env rebuild (save, N edits) and also on open, change and close. Otherwise an unsaved edit to an open file after the scan would leave its positions stale, and its usages wouldn't match. The cost moves to the first Find Usages after an edit.
+- `Workspace:files()` = `requires.tl_files` (now exported) minus `tlconfig.lua`'s `build_dir`. `Workspace.Config` gained `build_dir`.
+- `features.references` resolves the target in the scan, then compares every same-named identifier in every scanned file.
+- Verified on `picolo-rpg` (LÖVE definitions loaded): Find Usages on `LevPose` from `levitation.tl:20` returns 15 hits in 4 files, including `cards.tl:572`. The first search takes 0.24s, and later ones reuse the scan (~0s). `LevPose.lift` from line 25 now finds `card_play.tl`, `cards.tl` and `main.tl` uses.
+- Three new `TealServerTest` cases (never-opened files, `build_dir` skipped; a field across files; unsaved edits and newly saved files). `start` takes a `prepare` hook that writes project files before `initialize`. Existing cases unchanged. `./gradlew test buildPlugin` passes (66 tests).

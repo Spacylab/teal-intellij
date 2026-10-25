@@ -35,10 +35,12 @@ class TealServerTest {
     private lateinit var projectRoot: File
     private lateinit var scriptDir: File
 
-    private fun start(env: Map<String, String> = emptyMap()): JsonObject {
+    /** [prepare] writes project files before the server starts and reads tlconfig.lua. */
+    private fun start(env: Map<String, String> = emptyMap(), prepare: (File) -> Unit = {}): JsonObject {
         val runtime = luaRuntime()
 
         projectRoot = File.createTempFile("teal-server-test", "").apply { delete(); mkdirs() }
+        prepare(projectRoot)
         scriptDir = File.createTempFile("teal-server-scripts", "").apply { delete() }
         val script = TealServerScripts.extractTo(scriptDir)
 
@@ -490,6 +492,59 @@ class TealServerTest {
         assertEquals(listOf(4 to 3, 8 to 14, 11 to 9), references(uri, line = 4, character = 3, includeDeclaration = true))
     }
 
+    // --- workspace-wide references (.scratch/navigation, ticket 02) -------------------
+
+    private fun startWithShapes(): String {
+        start { root ->
+            File(root, "shapes.tl").writeText("global record Shape\n   sides: integer\nend\n")
+            File(root, "other.tl").writeText(
+                "require(\"shapes\")\nlocal function area(s: Shape): integer return s.sides end\nreturn area\n")
+            File(root, "build").mkdirs()
+            File(root, "build/copy.tl").writeText("require(\"shapes\")\nlocal c: Shape = nil\nreturn c\n")
+            File(root, "tlconfig.lua").writeText("return { build_dir = \"build\" }\n")
+        }
+        val uri = open("main.tl", "require(\"shapes\")\nlocal sq: Shape = { sides = 4 }\nprint(sq.sides)\n")
+        diagnosticsFor(uri)
+        return uri
+    }
+
+    @Test
+    fun `references of a global type reach files that were never opened, but not the build dir`() {
+        val uri = startWithShapes()
+        // "local sq: Shape" -> Shape at 1:10
+        assertEquals(
+            listOf(Triple("main.tl", 1, 10), Triple("other.tl", 1, 23), Triple("shapes.tl", 0, 14)),
+            referencesAcross(uri, line = 1, character = 10, includeDeclaration = true),
+        )
+    }
+
+    @Test
+    fun `references of a field reach its declaration and uses in other files`() {
+        val uri = startWithShapes()
+        // "print(sq.sides)" -> sides at 2:9
+        assertEquals(
+            listOf(Triple("main.tl", 2, 9), Triple("other.tl", 1, 48), Triple("shapes.tl", 1, 3)),
+            referencesAcross(uri, line = 2, character = 9, includeDeclaration = true),
+        )
+    }
+
+    @Test
+    fun `references follow unsaved edits to the open file and files saved since`() {
+        val uri = startWithShapes()
+        referencesAcross(uri, line = 1, character = 10, includeDeclaration = true)
+
+        change(uri, "\nrequire(\"shapes\")\nlocal sq: Shape = { sides = 4 }\nprint(sq.sides)\n", version = 2)
+        diagnosticsFor(uri)
+        File(projectRoot, "third.tl").writeText("require(\"shapes\")\nlocal t: Shape = nil\nreturn t\n")
+        notify("textDocument/didSave", mapOf("textDocument" to mapOf("uri" to uri)))
+        diagnosticsFor(uri)
+
+        assertEquals(
+            listOf(Triple("main.tl", 2, 10), Triple("other.tl", 1, 23), Triple("shapes.tl", 0, 14), Triple("third.tl", 1, 9)),
+            referencesAcross(uri, line = 2, character = 10, includeDeclaration = true),
+        )
+    }
+
     // --- missing-require quick fix ---------------------------------------------------
 
     @Test
@@ -831,6 +886,20 @@ class TealServerTest {
 
     private fun singleEdit(action: JsonObject, uri: String): JsonObject =
         action.getAsJsonObject("edit").getAsJsonObject("changes").getAsJsonArray(uri).single().asJsonObject
+
+    /** References as (file name, line, character), sorted. */
+    private fun referencesAcross(uri: String, line: Int, character: Int, includeDeclaration: Boolean): List<Triple<String, Int, Int>> {
+        val response = request("textDocument/references", mapOf(
+            "textDocument" to mapOf("uri" to uri),
+            "position" to mapOf("line" to line, "character" to character),
+            "context" to mapOf("includeDeclaration" to includeDeclaration),
+        ))
+        return response.getAsJsonArray("result").map {
+            val obj = it.asJsonObject
+            val start = obj.getAsJsonObject("range").getAsJsonObject("start")
+            Triple(File(URI(obj.get("uri").asString)).name, start.get("line").asInt, start.get("character").asInt)
+        }.sortedWith(compareBy({ it.first }, { it.second }, { it.third }))
+    }
 
     private fun references(uri: String, line: Int, character: Int, includeDeclaration: Boolean): List<Pair<Int, Int>> {
         val response = request("textDocument/references", mapOf(
