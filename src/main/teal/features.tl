@@ -1,5 +1,6 @@
 -- LSP request handlers for language features: hover, definition, type
--- definition, completion and signature help. Each takes the workspace, the
+-- definition, completion, signature help, Find Usages and Go to
+-- Implementation (the last two search the whole workspace). Each takes the workspace, the
 -- document and an LSP position (0-based line, character) and returns the
 -- LSP result, or nil for "nothing here".
 
@@ -236,10 +237,17 @@ function features.definition(workspace: Workspace, doc: Document, position: lsp.
    return definition_at(workspace, doc, workspace:type_report(), tokens, i)
 end
 
--- Find Usages, across the workspace scan: every same-named identifier that
--- resolves to the same place as the one at the cursor. The declaration site
--- is the occurrence its own definition points at.
-function features.references(workspace: Workspace, doc: Document, position: lsp.Position, include_declaration: boolean): {lsp.Location}
+-- One occurrence of the identifier under the cursor, in some scanned file.
+local record Occurrence
+   doc: Document
+   index: integer
+   declaration: boolean
+end
+
+-- Every same-named identifier in the workspace scan that resolves to the same
+-- place as the one at the cursor. The declaration site is the occurrence its
+-- own definition points at.
+local function occurrences(workspace: Workspace, doc: Document, position: lsp.Position): {Occurrence}
    if not identifier_at(doc, position) then return nil end
    local scan = workspace:scan()
    local tr = scan.env.reporter:get_report()
@@ -255,7 +263,7 @@ function features.references(workspace: Workspace, doc: Document, position: lsp.
    local target = definition_at(workspace, here, tr, tokens, i)
    if not target then return nil end
 
-   local out: {lsp.Location} = json.array()
+   local out: {Occurrence} = {}
    for _, d in ipairs(scan.documents) do
       for k, tk in ipairs(d.check and d.check.tokens or {}) do
          if tk.kind == "identifier" and tk.tk == name then
@@ -263,13 +271,53 @@ function features.references(workspace: Workspace, doc: Document, position: lsp.
             if loc and loc.uri == target.uri
                and loc.range.start.line == target.range.start.line
                and loc.range.start.character == target.range.start.character then
-               local is_declaration = loc.uri == d.uri
-                  and loc.range.start.line == tk.y - 1 and loc.range.start.character == tk.x - 1
-               if include_declaration or not is_declaration then
-                  out[#out + 1] = { uri = d.uri, range = token_range(tk) }
-               end
+               out[#out + 1] = {
+                  doc = d,
+                  index = k,
+                  declaration = loc.uri == d.uri
+                     and loc.range.start.line == tk.y - 1 and loc.range.start.character == tk.x - 1,
+               }
             end
          end
+      end
+   end
+   return out
+end
+
+-- Find Usages, across the workspace.
+function features.references(workspace: Workspace, doc: Document, position: lsp.Position, include_declaration: boolean): {lsp.Location}
+   local found = occurrences(workspace, doc, position)
+   if not found then return nil end
+   local out: {lsp.Location} = json.array()
+   for _, o in ipairs(found) do
+      if include_declaration or not o.declaration then
+         out[#out + 1] = { uri = o.doc.uri, range = token_range(o.doc.check.tokens[o.index]) }
+      end
+   end
+   return out
+end
+
+-- True if the field name at tokens[i] is where a method body gives the field
+-- its function: `function R:f(`, `function a.b.f(`, or `R.f = function`.
+local function is_method_body(tokens: {Token}, i: integer): boolean
+   if not lookup.is_member_op(tokens, i - 1) then return false end
+   local nxt, after = tokens[i + 1], tokens[i + 2]
+   if nxt and nxt.tk == "=" and after and after.tk == "function" then return true end
+   local s = i
+   while lookup.is_member_op(tokens, s - 1) and tokens[s - 2] and tokens[s - 2].kind == "identifier" do
+      s = s - 2
+   end
+   return tokens[s - 1] ~= nil and tokens[s - 1].tk == "function"
+end
+
+-- Go to Implementation: the method bodies of the field under the cursor, in
+-- every workspace file. Empty for anything that isn't such a field.
+function features.implementation(workspace: Workspace, doc: Document, position: lsp.Position): {lsp.Location}
+   local out: {lsp.Location} = json.array()
+   for _, o in ipairs(occurrences(workspace, doc, position) or {}) do
+      local tokens = o.doc.check.tokens
+      if is_method_body(tokens, o.index) then
+         out[#out + 1] = { uri = o.doc.uri, range = token_range(tokens[o.index]) }
       end
    end
    return out

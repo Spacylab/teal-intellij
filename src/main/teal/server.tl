@@ -119,6 +119,7 @@ requests["initialize"] = function(params: any): any
          completionProvider = { triggerCharacters = { ".", ":" } },
          signatureHelpProvider = { triggerCharacters = { "(", "," } },
          referencesProvider = true,
+         implementationProvider = true,
          codeActionProvider = { codeActionKinds = { "quickfix" } },
          semanticTokensProvider = {
             legend = { tokenTypes = semantic.TOKEN_TYPES, tokenModifiers = semantic.TOKEN_MODIFIERS },
@@ -156,6 +157,7 @@ end
 requests["textDocument/hover"] = positional(features.hover)
 requests["textDocument/definition"] = positional(features.definition)
 requests["textDocument/typeDefinition"] = positional(features.type_definition)
+requests["textDocument/implementation"] = positional(features.implementation)
 requests["textDocument/completion"] = positional(features.completion)
 requests["textDocument/signatureHelp"] = positional(features.signature_help)
 

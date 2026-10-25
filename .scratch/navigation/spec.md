@@ -1,6 +1,6 @@
 # Spec: navigation across fields and files
 
-Status: open. Glossary in [CONTEXT.md](../../CONTEXT.md) (**field declaration**, **method body**, **workspace**).
+Status: done (all issues resolved). Glossary in [CONTEXT.md](../../CONTEXT.md) (**field declaration**, **method body**, **workspace**).
 
 ## Problem
 

@@ -545,6 +545,67 @@ class TealServerTest {
         )
     }
 
+    // --- Go to Implementation (.scratch/navigation, ticket 03) ------------------------
+
+    private val api = "global record Api\n   run: function(n: integer)\n   count: integer\nend\n"
+    private val bodyA = "require(\"api\")\nfunction Api.run(n: integer) print(n) end\n"
+    private val bodyB = "require(\"api\")\nApi.run = function(n: integer) print(n + 1) end\n"
+
+    private fun startWithApi(): String {
+        start { root ->
+            File(root, "api.tl").writeText(api)
+            File(root, "a.tl").writeText(bodyA)
+            File(root, "b.tl").writeText(bodyB)
+        }
+        val uri = open("main.tl", "require(\"api\")\nApi.run(Api.count)\n")
+        diagnosticsFor(uri)
+        return uri
+    }
+
+    /** Implementations as (file name, line, character), sorted. */
+    private fun implementations(uri: String, line: Int, character: Int): List<Triple<String, Int, Int>> =
+        at("textDocument/implementation", uri, line, character).asJsonArray.map {
+            val obj = it.asJsonObject
+            val start = obj.getAsJsonObject("range").getAsJsonObject("start")
+            Triple(File(URI(obj.get("uri").asString)).name, start.get("line").asInt, start.get("character").asInt)
+        }.sortedWith(compareBy({ it.first }, { it.second }, { it.third }))
+
+    @Test
+    fun `initialize advertises implementation`() {
+        val capabilities = start().getAsJsonObject("result").getAsJsonObject("capabilities")
+        assertEquals(true, capabilities.get("implementationProvider").asBoolean)
+    }
+
+    @Test
+    fun `implementation of a field lists its method bodies in every file, from a call, the declaration or a body`() {
+        val main = startWithApi()
+        val expected = listOf(Triple("a.tl", 1, 13), Triple("b.tl", 1, 4))
+        // "Api.run(Api.count)" -> run at 1:4
+        assertEquals(expected, implementations(main, line = 1, character = 4))
+
+        val declaration = open("api.tl", api)
+        diagnosticsFor(declaration)
+        assertEquals(expected, implementations(declaration, line = 1, character = 3))
+
+        val body = open("b.tl", bodyB)
+        diagnosticsFor(body)
+        assertEquals(expected, implementations(body, line = 1, character = 4))
+    }
+
+    @Test
+    fun `implementation of a method declared with a colon lands on its body's name`() {
+        val uri = startWithFields()
+        assertEquals(listOf(Triple("fields.tl", 7, 17)), implementations(uri, line = 5, character = 3))
+        assertEquals(listOf(Triple("fields.tl", 7, 17)), implementations(uri, line = 11, character = 2))
+    }
+
+    @Test
+    fun `implementation of a record name or a non-function field is empty`() {
+        val main = startWithApi()
+        assertEquals(emptyList<Triple<String, Int, Int>>(), implementations(main, line = 1, character = 12)) // count
+        assertEquals(emptyList<Triple<String, Int, Int>>(), implementations(main, line = 1, character = 0)) // Api
+    }
+
     // --- missing-require quick fix ---------------------------------------------------
 
     @Test
