@@ -179,10 +179,12 @@ intellijPlatform {
         version = providers.gradleProperty("pluginVersion")
         ideaVersion {
             sinceBuild = providers.gradleProperty("pluginSinceBuild")
-            untilBuild = providers.gradleProperty("pluginUntilBuild")
+            // No upper bound, so new IDE releases can install the plugin without a re-upload.
+            untilBuild = provider { null }
         }
         changeNotes = """
             <ul>
+                <li>0.8.1: Installs on IDE 2026.3 (263) and later releases.</li>
                 <li>0.8.0: Find Usages now searches every <code>.tl</code> file in the project, not just the open one, and works from a record field's declaration (Cmd+click on the field's name lists its uses). Go to definition on a field lands on its name instead of its type. New Go to Implementation (Cmd+Alt+B) on a record field or method call lists the method bodies that implement it, in any file.</li>
                 <li>0.7.0: The language server is now written in Teal and type-checked against the <code>tl</code> library it runs on. It needs <code>tl</code> 0.24.8 or newer (<code>luarocks install tl</code>), and says so at startup instead of failing later. Lex errors, such as a stray character or an unterminated string, now show <code>tl</code>'s own message instead of "unexpected token 'nil'".</li>
                 <li>0.6.0: Richer highlighting. Declared function names, parameters and types get their own colors as you type, and the language server now tells locals, parameters, globals, <code>&lt;const&gt;</code> locals, the standard library and fields apart. Colors come from your scheme's standard Language Defaults, like Lua files.</li>
